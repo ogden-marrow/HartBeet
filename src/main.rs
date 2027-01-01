@@ -338,12 +338,13 @@ async fn main(spawner: Spawner) {
     );
     spawner.spawn(net_task(runner).unwrap());
 
-    // Join Wi-Fi while blinking onboard LED
+    // Start UART reader immediately so radar frames flow even while waiting for DHCP
+    spawner.spawn(uart_task(rx).unwrap());
+
+    // Join Wi-Fi (LED stays off/blinking until both Wi-Fi AND DHCP are ready)
     log_msg("WIFI_JOINING\r\n");
-    let mut led_on = false;
     loop {
-        led_on = !led_on;
-        control.gpio_set(0, led_on).await;
+        control.gpio_set(0, false).await;
         match control
             .join(WIFI_SSID, JoinOptions::new(WIFI_PASSWORD.as_bytes()))
             .await
@@ -351,13 +352,19 @@ async fn main(spawner: Spawner) {
             Ok(_) => break,
             Err(_) => {
                 log_msg("WIFI_RETRY\r\n");
-                Timer::after(Duration::from_millis(500)).await;
+                control.gpio_set(0, true).await;
+                Timer::after(Duration::from_millis(250)).await;
             }
         }
     }
 
     log_msg("DHCP_WAIT\r\n");
-    stack.wait_config_up().await;
+    let mut led = false;
+    while !stack.is_config_up() {
+        led = !led;
+        control.gpio_set(0, led).await;
+        Timer::after(Duration::from_millis(200)).await;
+    }
     control.gpio_set(0, true).await;
     if let Some(cfg) = stack.config_v4() {
         let octets = cfg.address.address().octets();
@@ -365,8 +372,6 @@ async fn main(spawner: Spawner) {
         spawner.spawn(mdns_task(stack, octets).unwrap());
     }
     log_msg("HTTP_READY\r\n");
-
-    spawner.spawn(uart_task(rx).unwrap());
 
     // Simple HTTP/1.1 server on port 80
     let mut rx_buf = [0u8; 1024];
