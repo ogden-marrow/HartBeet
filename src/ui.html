@@ -1,0 +1,246 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>HEARTBEAT SENSOR // HLK-LD2450</title>
+  <style>
+    :root {
+      --bg: #040b09;
+      --bezel: #0b1915;
+      --phosphor: #00f5b8;
+      --phosphor-dim: rgba(0, 245, 184, 0.22);
+      --danger: #ff3b5c;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      background: radial-gradient(circle at center, #081c17 0%, var(--bg) 75%);
+      color: var(--phosphor);
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      padding: 16px;
+      user-select: none;
+    }
+    .tablet {
+      width: min(94vw, 620px);
+      background: var(--bezel);
+      border: 2px solid #164e3f;
+      border-radius: 18px;
+      padding: 16px;
+      box-shadow: 0 0 40px rgba(0, 245, 184, 0.12), inset 0 0 24px rgba(0, 0, 0, 0.8);
+    }
+    .hud-top {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 13px;
+      letter-spacing: 0.08em;
+      margin-bottom: 10px;
+      padding-bottom: 8px;
+      border-bottom: 1px solid var(--phosphor-dim);
+    }
+    .badge {
+      padding: 3px 8px;
+      border: 1px solid var(--phosphor);
+      border-radius: 4px;
+      font-weight: 700;
+    }
+    canvas {
+      width: 100%;
+      height: auto;
+      display: block;
+      background: radial-gradient(circle at 50% 92%, rgba(0, 245, 184, 0.09), rgba(2, 8, 6, 0.96) 70%);
+      border: 1px solid var(--phosphor-dim);
+      border-radius: 10px;
+    }
+    .hud-bottom {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-top: 12px;
+      font-size: 13px;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+    button {
+      background: rgba(0, 245, 184, 0.12);
+      color: var(--phosphor);
+      border: 1px solid var(--phosphor);
+      border-radius: 6px;
+      padding: 6px 12px;
+      font-family: inherit;
+      font-size: 12px;
+      font-weight: 700;
+      cursor: pointer;
+    }
+    button.active {
+      background: var(--phosphor);
+      color: #03110d;
+    }
+  </style>
+</head>
+<body>
+  <div class="tablet">
+    <div class="hud-top">
+      <span>HEARTBEAT SENSOR // 24GHz</span>
+      <span class="badge" id="status">CONNECTING</span>
+    </div>
+    <canvas id="radar" width="600" height="460"></canvas>
+    <div class="hud-bottom">
+      <span id="closest">CLOSEST: --.- m</span>
+      <span id="targets-info">TARGETS: 0 | FRAMES: 0</span>
+      <button id="audioBtn">AUDIO: OFF</button>
+    </div>
+  </div>
+
+  <script>
+    const canvas = document.getElementById('radar');
+    const ctx = canvas.getContext('2d');
+    const statusEl = document.getElementById('status');
+    const closestEl = document.getElementById('closest');
+    const infoEl = document.getElementById('targets-info');
+    const audioBtn = document.getElementById('audioBtn');
+
+    const MAX_RANGE_MM = 6000;
+    const ORIGIN_X = canvas.width / 2;
+    const ORIGIN_Y = canvas.height - 32;
+    const RADIUS = canvas.height - 62;
+
+    let targets = [];
+    let sweep = 0;
+    let audioOn = false;
+    let audioCtx = null;
+    let lastBeep = 0;
+
+    audioBtn.onclick = () => {
+      audioOn = !audioOn;
+      if (audioOn && !audioCtx) {
+        audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+      }
+      audioBtn.textContent = audioOn ? 'AUDIO: ON' : 'AUDIO: OFF';
+      audioBtn.classList.toggle('active', audioOn);
+    };
+
+    function playPing(distM) {
+      if (!audioOn || !audioCtx) return;
+      const now = performance.now();
+      const interval = Math.max(260, Math.min(1300, distM * 220));
+      if (now - lastBeep < interval) return;
+      lastBeep = now;
+
+      const osc = audioCtx.createOscillator();
+      const gain = audioCtx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(1180, audioCtx.currentTime);
+      osc.frequency.exponentialRampToValueAtTime(760, audioCtx.currentTime + 0.09);
+      gain.gain.setValueAtTime(0.18, audioCtx.currentTime);
+      gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + 0.11);
+      osc.connect(gain);
+      gain.connect(audioCtx.destination);
+      osc.start();
+      osc.stop(audioCtx.currentTime + 0.12);
+    }
+
+    function drawRadar() {
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+      // ±60 degree cone angles (canvas 0 rad = right, -PI/2 = straight ahead)
+      const startAngle = -Math.PI / 2 - Math.PI / 3;
+      const endAngle = -Math.PI / 2 + Math.PI / 3;
+
+      ctx.strokeStyle = 'rgba(0, 245, 184, 0.25)';
+      ctx.lineWidth = 1;
+
+      // Range rings: 1.5m, 3.0m, 4.5m, 6.0m
+      for (let i = 1; i <= 4; i++) {
+        const r = (RADIUS * i) / 4;
+        ctx.beginPath();
+        ctx.arc(ORIGIN_X, ORIGIN_Y, r, startAngle, endAngle);
+        ctx.stroke();
+        ctx.fillStyle = 'rgba(0, 245, 184, 0.55)';
+        ctx.font = '11px monospace';
+        ctx.fillText((i * 1.5).toFixed(1) + 'm', ORIGIN_X + 6, ORIGIN_Y - r + 12);
+      }
+
+      // Cone boundary + angle spokes
+      [-60, -30, 0, 30, 60].forEach((deg) => {
+        const rad = (-90 + deg) * (Math.PI / 180);
+        ctx.beginPath();
+        ctx.moveTo(ORIGIN_X, ORIGIN_Y);
+        ctx.lineTo(ORIGIN_X + Math.cos(rad) * RADIUS, ORIGIN_Y + Math.sin(rad) * RADIUS);
+        ctx.stroke();
+      });
+
+      // Sweeping pulse arc
+      sweep = (sweep + 0.014) % 1;
+      const sweepR = sweep * RADIUS;
+      ctx.strokeStyle = `rgba(0, 245, 184, ${0.65 * (1 - sweep)})`;
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.arc(ORIGIN_X, ORIGIN_Y, sweepR, startAngle, endAngle);
+      ctx.stroke();
+
+      // Plot targets
+      let closestDist = null;
+      for (const t of targets) {
+        const distMm = Math.hypot(t.x, t.y);
+        const distM = distMm / 1000;
+        if (closestDist === null || distM < closestDist) closestDist = distM;
+
+        const scale = RADIUS / MAX_RANGE_MM;
+        const px = ORIGIN_X + t.x * scale;
+        const py = ORIGIN_Y - t.y * scale;
+
+        // Outer pulse ring
+        ctx.strokeStyle = 'rgba(0, 245, 184, 0.55)';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.arc(px, py, 12 + Math.sin(performance.now() / 160) * 4, 0, Math.PI * 2);
+        ctx.stroke();
+
+        // Core blip
+        ctx.fillStyle = '#00f5b8';
+        ctx.beginPath();
+        ctx.arc(px, py, 6, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Distance label
+        ctx.fillStyle = '#e2fff7';
+        ctx.font = 'bold 12px monospace';
+        ctx.fillText(`${distM.toFixed(2)}m`, px + 12, py + 4);
+      }
+
+      if (closestDist !== null) {
+        closestEl.textContent = `CLOSEST: ${closestDist.toFixed(2)} m`;
+        playPing(closestDist);
+      } else {
+        closestEl.textContent = 'CLOSEST: CLEAR';
+      }
+
+      requestAnimationFrame(drawRadar);
+    }
+
+    async function pollTargets() {
+      try {
+        const res = await fetch('/api/targets', { cache: 'no-store' });
+        if (!res.ok) throw new Error(res.statusText);
+        const data = await res.json();
+        targets = data.targets || [];
+        statusEl.textContent = 'ONLINE';
+        infoEl.textContent = `TARGETS: ${targets.length} | FRAMES: ${data.frames}`;
+      } catch {
+        statusEl.textContent = 'RECONNECTING';
+      } finally {
+        setTimeout(pollTargets, 100);
+      }
+    }
+
+    requestAnimationFrame(drawRadar);
+    pollTargets();
+  </script>
+</body>
+</html>

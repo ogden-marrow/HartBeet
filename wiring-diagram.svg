@@ -1,0 +1,189 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 920 580" width="920" height="580" font-family="ui-sans-serif, system-ui, -apple-system, Segoe UI, Roboto, sans-serif">
+  <!-- Background -->
+  <rect width="920" height="580" fill="#0f172a" rx="12"/>
+
+  <!-- Title -->
+  <text x="460" y="36" text-anchor="middle" fill="#f8fafc" font-size="20" font-weight="700">Raspberry Pi Pico WH + HLK-LD2450 Wiring Diagram</text>
+  <text x="460" y="58" text-anchor="middle" fill="#94a3b8" font-size="13">4 Female-to-Male (F-M) jumper wires • UART0 @ 256000 baud • 5V via VBUS</text>
+
+  <!-- ==================== LEFT: BREADBOARD & PICO WH ==================== -->
+  <!-- Breadboard body -->
+  <rect x="50" y="85" width="380" height="440" rx="10" fill="#f1f5f9" stroke="#cbd5e1" stroke-width="2"/>
+  <!-- Power rails -->
+  <line x1="72" y1="105" x2="72" y2="505" stroke="#ef4444" stroke-width="2" stroke-dasharray="4 3"/>
+  <line x1="88" y1="105" x2="88" y2="505" stroke="#3b82f6" stroke-width="2" stroke-dasharray="4 3"/>
+  <line x1="392" y1="105" x2="392" y2="505" stroke="#ef4444" stroke-width="2" stroke-dasharray="4 3"/>
+  <line x1="408" y1="105" x2="408" y2="505" stroke="#3b82f6" stroke-width="2" stroke-dasharray="4 3"/>
+  <!-- Center ravine -->
+  <rect x="234" y="95" width="12" height="420" fill="#cbd5e1" rx="3"/>
+
+  <!-- Column headers -->
+  <g fill="#475569" font-size="11" font-weight="700" text-anchor="middle">
+    <text x="122" y="103">a</text><text x="142" y="103">b</text><text x="162" y="103">c</text><text x="182" y="103">d</text><text x="202" y="103">e</text>
+    <text x="278" y="103">f</text><text x="298" y="103">g</text><text x="318" y="103">h</text><text x="338" y="103">i</text><text x="358" y="103">j</text>
+  </g>
+
+  <!-- Breadboard rows 1..10 (top section shown clearly) -->
+  <!-- Row numbers -->
+  <g fill="#64748b" font-size="11" font-weight="600">
+    <text x="104" y="130" text-anchor="end">1</text>
+    <text x="104" y="160" text-anchor="end">2</text>
+    <text x="104" y="190" text-anchor="end">3</text>
+    <text x="104" y="220" text-anchor="end">4</text>
+    <text x="104" y="250" text-anchor="end">5</text>
+    <text x="104" y="280" text-anchor="end">6</text>
+    <text x="104" y="310" text-anchor="end">7</text>
+    <text x="104" y="340" text-anchor="end">8</text>
+    <text x="104" y="370" text-anchor="end">9</text>
+    <text x="104" y="400" text-anchor="end">10</text>
+    <text x="104" y="490" text-anchor="end">20</text>
+
+    <text x="376" y="130" text-anchor="start">1</text>
+    <text x="376" y="160" text-anchor="start">2</text>
+    <text x="376" y="190" text-anchor="start">3</text>
+    <text x="376" y="220" text-anchor="start">4</text>
+    <text x="376" y="250" text-anchor="start">5</text>
+    <text x="376" y="280" text-anchor="start">6</text>
+    <text x="376" y="310" text-anchor="start">7</text>
+    <text x="376" y="340" text-anchor="start">8</text>
+    <text x="376" y="370" text-anchor="start">9</text>
+    <text x="376" y="400" text-anchor="start">10</text>
+    <text x="376" y="490" text-anchor="start">20</text>
+  </g>
+
+  <!-- Exposed holes on left (a, b) and right (i, j) for rows 1..10 & 20 -->
+  <g fill="#334155">
+    <!-- Row 1 -->
+    <rect x="118" y="122" width="8" height="8" rx="1.5"/><rect x="138" y="122" width="8" height="8" rx="1.5"/>
+    <rect x="334" y="122" width="8" height="8" rx="1.5"/><rect x="354" y="122" width="8" height="8" rx="1.5"/>
+    <!-- Row 2 -->
+    <rect x="118" y="152" width="8" height="8" rx="1.5"/><rect x="138" y="152" width="8" height="8" rx="1.5"/>
+    <rect x="334" y="152" width="8" height="8" rx="1.5"/><rect x="354" y="152" width="8" height="8" rx="1.5"/>
+    <!-- Row 3 -->
+    <rect x="118" y="182" width="8" height="8" rx="1.5"/><rect x="138" y="182" width="8" height="8" rx="1.5"/>
+    <rect x="334" y="182" width="8" height="8" rx="1.5"/><rect x="354" y="182" width="8" height="8" rx="1.5"/>
+    <!-- Row 4..10 -->
+    <rect x="118" y="212" width="8" height="8" rx="1.5"/><rect x="138" y="212" width="8" height="8" rx="1.5"/>
+    <rect x="334" y="212" width="8" height="8" rx="1.5"/><rect x="354" y="212" width="8" height="8" rx="1.5"/>
+    <rect x="118" y="242" width="8" height="8" rx="1.5"/><rect x="138" y="242" width="8" height="8" rx="1.5"/>
+    <rect x="334" y="242" width="8" height="8" rx="1.5"/><rect x="354" y="242" width="8" height="8" rx="1.5"/>
+    <rect x="118" y="272" width="8" height="8" rx="1.5"/><rect x="138" y="272" width="8" height="8" rx="1.5"/>
+    <rect x="334" y="272" width="8" height="8" rx="1.5"/><rect x="354" y="272" width="8" height="8" rx="1.5"/>
+    <rect x="118" y="302" width="8" height="8" rx="1.5"/><rect x="138" y="302" width="8" height="8" rx="1.5"/>
+    <rect x="334" y="302" width="8" height="8" rx="1.5"/><rect x="354" y="302" width="8" height="8" rx="1.5"/>
+    <rect x="118" y="332" width="8" height="8" rx="1.5"/><rect x="138" y="332" width="8" height="8" rx="1.5"/>
+    <rect x="334" y="332" width="8" height="8" rx="1.5"/><rect x="354" y="332" width="8" height="8" rx="1.5"/>
+    <rect x="118" y="362" width="8" height="8" rx="1.5"/><rect x="138" y="362" width="8" height="8" rx="1.5"/>
+    <rect x="334" y="362" width="8" height="8" rx="1.5"/><rect x="354" y="362" width="8" height="8" rx="1.5"/>
+    <rect x="118" y="392" width="8" height="8" rx="1.5"/><rect x="138" y="392" width="8" height="8" rx="1.5"/>
+    <rect x="334" y="392" width="8" height="8" rx="1.5"/><rect x="354" y="392" width="8" height="8" rx="1.5"/>
+    <!-- Row 20 -->
+    <rect x="118" y="482" width="8" height="8" rx="1.5"/><rect x="138" y="482" width="8" height="8" rx="1.5"/>
+    <rect x="334" y="482" width="8" height="8" rx="1.5"/><rect x="354" y="482" width="8" height="8" rx="1.5"/>
+  </g>
+
+  <!-- Raspberry Pi Pico WH PCB -->
+  <rect x="155" y="110" width="170" height="395" rx="6" fill="#15803d" stroke="#166534" stroke-width="2"/>
+  <!-- USB Port at top -->
+  <rect x="212" y="96" width="56" height="24" rx="3" fill="#cbd5e1" stroke="#64748b" stroke-width="1.5"/>
+  <text x="240" y="112" text-anchor="middle" fill="#1e293b" font-size="10" font-weight="700">USB</text>
+  <!-- BOOTSEL button -->
+  <rect x="190" y="165" width="22" height="22" rx="3" fill="#e2e8f0" stroke="#94a3b8" stroke-width="1.5"/>
+  <circle cx="201" cy="176" r="6" fill="#f8fafc" stroke="#cbd5e1"/>
+  <text x="201" y="200" text-anchor="middle" fill="#dcfce7" font-size="8" font-weight="700">BOOTSEL</text>
+  <!-- RP2040 Chip -->
+  <rect x="215" y="235" width="50" height="50" rx="3" fill="#1e293b" stroke="#475569"/>
+  <text x="240" y="264" text-anchor="middle" fill="#94a3b8" font-size="10" font-weight="700">RP2040</text>
+  <!-- CYW43 Metal Shield -->
+  <rect x="192" y="345" width="96" height="90" rx="4" fill="#cbd5e1" stroke="#94a3b8" stroke-width="1.5"/>
+  <text x="240" y="388" text-anchor="middle" fill="#334155" font-size="11" font-weight="700">CYW43439</text>
+  <text x="240" y="403" text-anchor="middle" fill="#475569" font-size="10">Wi-Fi / BLE</text>
+  <!-- Pico Label -->
+  <text x="240" y="470" text-anchor="middle" fill="#dcfce7" font-size="12" font-weight="700">Raspberry Pi Pico WH</text>
+  <text x="240" y="486" text-anchor="middle" fill="#bbf7d0" font-size="10">(Rows 1–20)</text>
+
+  <!-- Pico Header Pin Labels (Top 3 rows) -->
+  <g font-size="10" font-weight="700">
+    <!-- Left pins -->
+    <circle cx="163" cy="126" r="4" fill="#facc15"/>
+    <text x="172" y="130" fill="#fef08a">1 GP0 (TX)</text>
+    <circle cx="163" cy="156" r="4" fill="#4ade80"/>
+    <text x="172" y="160" fill="#bbf7d0">2 GP1 (RX)</text>
+    <circle cx="163" cy="186" r="4" fill="#94a3b8"/>
+    <text x="172" y="190" fill="#e2e8f0">3 GND</text>
+
+    <!-- Right pins -->
+    <circle cx="317" cy="126" r="4" fill="#f87171"/>
+    <text x="308" y="130" text-anchor="end" fill="#fecaca">VBUS (5V) 40</text>
+    <circle cx="317" cy="156" r="4" fill="#94a3b8"/>
+    <text x="308" y="160" text-anchor="end" fill="#e2e8f0">VSYS 39</text>
+    <circle cx="317" cy="186" r="4" fill="#cbd5e1"/>
+    <text x="308" y="190" text-anchor="end" fill="#f8fafc">GND 38</text>
+  </g>
+
+  <!-- ==================== RIGHT: HLK-LD2450 MODULE ==================== -->
+  <rect x="610" y="110" width="260" height="280" rx="10" fill="#1d4ed8" stroke="#3b82f6" stroke-width="2"/>
+  <text x="740" y="140" text-anchor="middle" fill="#eff6ff" font-size="16" font-weight="700">HLK-LD2450</text>
+  <text x="740" y="158" text-anchor="middle" fill="#bfdbfe" font-size="11">24 GHz mmWave Radar (2×4 Header)</text>
+
+  <!-- 2x4 Header Housing -->
+  <rect x="695" y="185" width="90" height="165" rx="6" fill="#1e293b" stroke="#475569" stroke-width="1.5"/>
+
+  <!-- Left column of 2x4 header (5V, 3.3V, PA9, GND) -->
+  <g font-size="12" font-weight="700">
+    <!-- 5V -->
+    <rect x="708" y="200" width="16" height="16" rx="3" fill="#ef4444" stroke="#fca5a5"/>
+    <text x="688" y="213" text-anchor="end" fill="#fecaca">5V</text>
+    <!-- 3.3V -->
+    <rect x="708" y="240" width="16" height="16" rx="3" fill="#475569" stroke="#64748b"/>
+    <text x="688" y="253" text-anchor="end" fill="#94a3b8">3.3V (NC)</text>
+    <!-- PA9 -->
+    <rect x="708" y="280" width="16" height="16" rx="3" fill="#475569" stroke="#64748b"/>
+    <text x="688" y="293" text-anchor="end" fill="#94a3b8">PA9 (NC)</text>
+    <!-- GND -->
+    <rect x="708" y="320" width="16" height="16" rx="3" fill="#0f172a" stroke="#cbd5e1"/>
+    <text x="688" y="333" text-anchor="end" fill="#f8fafc">GND</text>
+  </g>
+
+  <!-- Right column of 2x4 header (RX, TX, DP, DM) -->
+  <g font-size="12" font-weight="700">
+    <!-- RX -->
+    <rect x="756" y="200" width="16" height="16" rx="3" fill="#eab308" stroke="#fef08a"/>
+    <text x="792" y="213" text-anchor="start" fill="#fef08a">RX</text>
+    <!-- TX -->
+    <rect x="756" y="240" width="16" height="16" rx="3" fill="#22c55e" stroke="#bbf7d0"/>
+    <text x="792" y="253" text-anchor="start" fill="#bbf7d0">TX</text>
+    <!-- DP -->
+    <rect x="756" y="280" width="16" height="16" rx="3" fill="#475569" stroke="#64748b"/>
+    <text x="792" y="293" text-anchor="start" fill="#94a3b8">DP (NC)</text>
+    <!-- DM -->
+    <rect x="756" y="320" width="16" height="16" rx="3" fill="#475569" stroke="#64748b"/>
+    <text x="792" y="333" text-anchor="start" fill="#94a3b8">DM (NC)</text>
+  </g>
+
+  <!-- ==================== JUMPER WIRES ==================== -->
+  <!-- 1. RED: LD2450 5V (716, 200) -> Pico VBUS j1 (358, 126) -->
+  <path d="M 716 200 C 716 80, 480 80, 358 126" fill="none" stroke="#ef4444" stroke-width="4" stroke-linecap="round"/>
+  <circle cx="358" cy="126" r="5" fill="#ef4444" stroke="#ffffff" stroke-width="1.5"/>
+
+  <!-- 2. BLACK/WHITE-BORDER: LD2450 GND (716, 336) -> Pico GND j3 (358, 186) -->
+  <path d="M 716 336 C 716 420, 470 420, 358 186" fill="none" stroke="#cbd5e1" stroke-width="6" stroke-linecap="round"/>
+  <path d="M 716 336 C 716 420, 470 420, 358 186" fill="none" stroke="#0f172a" stroke-width="3.5" stroke-linecap="round"/>
+  <circle cx="358" cy="186" r="5" fill="#0f172a" stroke="#ffffff" stroke-width="1.5"/>
+
+  <!-- 3. YELLOW: LD2450 RX (764, 200) -> Pico GP0 TX a1 (122, 126) -->
+  <path d="M 764 200 C 764 62, 122 62, 122 126" fill="none" stroke="#eab308" stroke-width="4" stroke-linecap="round"/>
+  <circle cx="122" cy="126" r="5" fill="#eab308" stroke="#ffffff" stroke-width="1.5"/>
+
+  <!-- 4. GREEN: LD2450 TX (764, 256) -> Pico GP1 RX a2 (122, 156) -->
+  <path d="M 764 256 C 855 256, 855 450, 460 450 C 200 450, 20 450, 20 260 C 20 156, 70 156, 122 156" fill="none" stroke="#22c55e" stroke-width="4" stroke-linecap="round"/>
+  <circle cx="122" cy="156" r="5" fill="#22c55e" stroke="#ffffff" stroke-width="1.5"/>
+
+  <!-- ==================== LEGEND / WARNING BOX ==================== -->
+  <rect x="465" y="420" width="415" height="125" rx="8" fill="#1e293b" stroke="#334155" stroke-width="1.5"/>
+  <text x="482" y="445" fill="#f8fafc" font-size="13" font-weight="700">Wiring Checklist</text>
+  <text x="482" y="468" fill="#fecaca" font-size="12">• Red: LD2450 5V → j1 (Pico Pin 40 VBUS, 5V)</text>
+  <text x="482" y="488" fill="#e2e8f0" font-size="12">• Black: LD2450 GND → j3 (Pico Pin 38 GND)</text>
+  <text x="482" y="508" fill="#bbf7d0" font-size="12">• Green: LD2450 TX → a2 (Pico Pin 2 GP1 / UART0 RX)</text>
+  <text x="482" y="528" fill="#fef08a" font-size="12">• Yellow: LD2450 RX → a1 (Pico Pin 1 GP0 / UART0 TX)</text>
+</svg>
