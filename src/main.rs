@@ -80,6 +80,17 @@ async fn usb_task(mut usb: UsbDevice<'static, UsbDriver<'static, USB>>) -> ! {
     usb.run().await
 }
 
+async fn write_usb_chunks(sender: &mut Sender<'static, UsbDriver<'static, USB>>, data: &[u8]) {
+    for chunk in data.chunks(64) {
+        if with_timeout(Duration::from_millis(200), sender.write_packet(chunk))
+            .await
+            .is_err()
+        {
+            break;
+        }
+    }
+}
+
 #[embassy_executor::task]
 async fn usb_tx_task(mut sender: Sender<'static, UsbDriver<'static, USB>>) -> ! {
     let mut line_buf = [0u8; 128];
@@ -87,7 +98,7 @@ async fn usb_tx_task(mut sender: Sender<'static, UsbDriver<'static, USB>>) -> ! 
         match select(LOG_CH.receive(), Timer::after(Duration::from_secs(1))).await {
             Either::First(msg) => {
                 if sender.dtr() {
-                    let _ = sender.write_packet(msg.as_bytes()).await;
+                    write_usb_chunks(&mut sender, msg.as_bytes()).await;
                 }
             }
             Either::Second(()) => {
@@ -102,7 +113,7 @@ async fn usb_tx_task(mut sender: Sender<'static, UsbDriver<'static, USB>>) -> ! 
                         ip[0], ip[1], ip[2], ip[3],
                         s.frame_count, s.byte_count, s.uart_errors, s.rejected_count, reqs
                     );
-                    let _ = sender.write_packet(&w.buf[..w.len]).await;
+                    write_usb_chunks(&mut sender, w.as_bytes()).await;
                 }
             }
         }
