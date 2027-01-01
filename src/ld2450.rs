@@ -25,6 +25,9 @@ pub struct Target {
 pub struct RadarFrame {
     pub targets: [Target; 3],
     pub frame_count: u32,
+    pub byte_count: u32,
+    pub uart_errors: u32,
+    pub last_bytes: [u8; 8],
 }
 
 fn decode_signed_mag(lo: u8, hi: u8) -> i16 {

@@ -8,7 +8,8 @@ use cyw43::JoinOptions;
 use cyw43_pio::{DEFAULT_CLOCK_DIVIDER, PioSpi};
 use embassy_executor::Spawner;
 use embassy_net::tcp::TcpSocket;
-use embassy_net::{Config, StackResources};
+use embassy_net::udp::{PacketMetadata, UdpSocket};
+use embassy_net::{Config, IpAddress, Ipv4Address, Stack, StackResources};
 use embassy_rp::bind_interrupts;
 use embassy_rp::clocks::RoscRng;
 use embassy_rp::gpio::{Level, Output};
@@ -41,6 +42,8 @@ const HTML_PAGE: &str = include_str!("ui.html");
 
 static LOG_CH: Channel<CriticalSectionRawMutex, &'static str, 16> = Channel::new();
 
+static IP_U32: core::sync::atomic::AtomicU32 = core::sync::atomic::AtomicU32::new(0);
+
 static RADAR_STATE: Mutex<CriticalSectionRawMutex, RadarFrame> = Mutex::new(RadarFrame {
     targets: [ld2450::Target {
         active: false,
@@ -49,6 +52,9 @@ static RADAR_STATE: Mutex<CriticalSectionRawMutex, RadarFrame> = Mutex::new(Rada
         speed_cms: 0,
     }; 3],
     frame_count: 0,
+    byte_count: 0,
+    uart_errors: 0,
+    last_bytes: [0; 8],
 });
 
 fn log_msg(msg: &'static str) {
@@ -69,10 +75,34 @@ async fn usb_task(mut usb: UsbDevice<'static, UsbDriver<'static, USB>>) -> ! {
 
 #[embassy_executor::task]
 async fn usb_tx_task(mut sender: Sender<'static, UsbDriver<'static, USB>>) -> ! {
+    let mut line_buf = [0u8; 128];
     loop {
-        let msg = LOG_CH.receive().await;
-        if sender.dtr() {
-            let _ = sender.write_packet(msg.as_bytes()).await;
+        match embassy_futures::select::select(
+            LOG_CH.receive(),
+            Timer::after(Duration::from_secs(1)),
+        )
+        .await
+        {
+            embassy_futures::select::Either::First(msg) => {
+                if sender.dtr() {
+                    let _ = sender.write_packet(msg.as_bytes()).await;
+                }
+            }
+            embassy_futures::select::Either::Second(()) => {
+                if sender.dtr() {
+                    let s = *RADAR_STATE.lock().await;
+                    let ip = IP_U32.load(core::sync::atomic::Ordering::Relaxed).to_be_bytes();
+                    let mut w = BufWriter::new(&mut line_buf);
+                    let _ = write!(
+                        w,
+                        "STATUS ip={}.{}.{}.{} frames={} bytes={} err={} last={:02x}{:02x}{:02x}{:02x}\r\n",
+                        ip[0], ip[1], ip[2], ip[3],
+                        s.frame_count, s.byte_count, s.uart_errors,
+                        s.last_bytes[4], s.last_bytes[5], s.last_bytes[6], s.last_bytes[7]
+                    );
+                    let _ = sender.write_packet(&w.buf[..w.len]).await;
+                }
+            }
         }
     }
 }
@@ -108,6 +138,49 @@ async fn net_task(mut runner: embassy_net::Runner<'static, cyw43::NetDriver<'sta
     runner.run().await
 }
 
+fn contains_heartbeat_local(pkt: &[u8]) -> bool {
+    // DNS wire-format name: \x09heartbeat\x05local\x00
+    const NEEDLE: &[u8] = b"\x09heartbeat\x05local\x00";
+    pkt.windows(NEEDLE.len())
+        .any(|w| w.eq_ignore_ascii_case(NEEDLE))
+}
+
+#[embassy_executor::task]
+async fn mdns_task(stack: Stack<'static>, ip: [u8; 4]) -> ! {
+    let mdns_ip = Ipv4Address::new(224, 0, 0, 251);
+    let _ = stack.join_multicast_group(IpAddress::Ipv4(mdns_ip));
+
+    let mut rx_meta = [PacketMetadata::EMPTY; 4];
+    let mut rx_buf = [0u8; 512];
+    let mut tx_meta = [PacketMetadata::EMPTY; 4];
+    let mut tx_buf = [0u8; 128];
+    let mut socket = UdpSocket::new(stack, &mut rx_meta, &mut rx_buf, &mut tx_meta, &mut tx_buf);
+    let _ = socket.bind(5353);
+
+    // Standard mDNS response answering `heartbeat.local` A record (TTL 120s)
+    let mut resp = [0u8; 45];
+    // Header: ID=0, Flags=0x8400 (Response, Authoritative), QDCOUNT=0, ANCOUNT=1, NSCOUNT=0, ARCOUNT=0
+    resp[2] = 0x84;
+    resp[7] = 0x01;
+    // Name: \x09heartbeat\x05local\x00 (17 bytes, offset 12..29)
+    resp[12..29].copy_from_slice(b"\x09heartbeat\x05local\x00");
+    // Type A (1), Class IN + cache-flush (0x8001), TTL=120s, RDLENGTH=4, RDATA=ip
+    resp[29..41].copy_from_slice(&[0x00, 0x01, 0x80, 0x01, 0x00, 0x00, 0x00, 120, 0x00, 0x04]);
+    resp[41..45].copy_from_slice(&ip);
+
+    let dest = (IpAddress::Ipv4(mdns_ip), 5353);
+    let _ = socket.send_to(&resp, dest).await;
+
+    let mut pkt = [0u8; 512];
+    loop {
+        if let Ok((n, _from)) = socket.recv_from(&mut pkt).await {
+            if n > 12 && (pkt[2] & 0x80) == 0 && contains_heartbeat_local(&pkt[..n]) {
+                let _ = socket.send_to(&resp, dest).await;
+            }
+        }
+    }
+}
+
 #[embassy_executor::task]
 async fn uart_task(mut rx: BufferedUartRx) -> ! {
     let mut sync = FrameSync::new();
@@ -116,15 +189,22 @@ async fn uart_task(mut rx: BufferedUartRx) -> ! {
     loop {
         match rx.read(&mut buf).await {
             Ok(n) => {
+                let mut state = RADAR_STATE.lock().await;
+                state.byte_count = state.byte_count.wrapping_add(n as u32);
                 for &b in &buf[..n] {
+                    state.last_bytes.rotate_left(1);
+                    state.last_bytes[7] = b;
                     if let Some(targets) = sync.push(b) {
-                        let mut state = RADAR_STATE.lock().await;
                         state.targets = targets;
                         state.frame_count = state.frame_count.wrapping_add(1);
                     }
                 }
             }
             Err(_) => {
+                {
+                    let mut state = RADAR_STATE.lock().await;
+                    state.uart_errors = state.uart_errors.wrapping_add(1);
+                }
                 Timer::after(Duration::from_millis(1)).await;
             }
         }
@@ -248,7 +328,7 @@ async fn main(spawner: Spawner) {
         .await;
 
     // Network stack with DHCP
-    static RESOURCES: StaticCell<StackResources<4>> = StaticCell::new();
+    static RESOURCES: StaticCell<StackResources<5>> = StaticCell::new();
     let seed = rng.next_u64();
     let (stack, runner) = embassy_net::new(
         net_device,
@@ -279,6 +359,11 @@ async fn main(spawner: Spawner) {
     log_msg("DHCP_WAIT\r\n");
     stack.wait_config_up().await;
     control.gpio_set(0, true).await;
+    if let Some(cfg) = stack.config_v4() {
+        let octets = cfg.address.address().octets();
+        IP_U32.store(u32::from_be_bytes(octets), core::sync::atomic::Ordering::Relaxed);
+        spawner.spawn(mdns_task(stack, octets).unwrap());
+    }
     log_msg("HTTP_READY\r\n");
 
     spawner.spawn(uart_task(rx).unwrap());
@@ -306,10 +391,39 @@ async fn main(spawner: Spawner) {
         };
 
         let req = core::str::from_utf8(&req_buf[..n]).unwrap_or("");
-        if req.starts_with("GET /api/targets") {
+        if req.starts_with("GET /api/bootsel") {
+            let body = b"Rebooting to BOOTSEL...\n";
+            let mut hdr_buf = [0u8; 160];
+            let mut hw = BufWriter::new(&mut hdr_buf);
+            let _ = write!(
+                hw,
+                "HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                body.len()
+            );
+            write_all(&mut socket, &hw.buf[..hw.len]).await;
+            write_all(&mut socket, body).await;
+            let _ = socket.flush().await;
+            socket.close();
+            Timer::after(Duration::from_millis(100)).await;
+            reset_to_usb_boot(0, 0);
+        } else if req.starts_with("GET /api/targets") {
             let snapshot = *RADAR_STATE.lock().await;
             let mut w = BufWriter::new(&mut json_buf);
-            let _ = write!(w, "{{\"frames\":{},\"targets\":[", snapshot.frame_count);
+            let _ = write!(
+                w,
+                "{{\"frames\":{},\"bytes\":{},\"errors\":{},\"last\":\"{:02x}{:02x}{:02x}{:02x}{:02x}{:02x}{:02x}{:02x}\",\"targets\":[",
+                snapshot.frame_count,
+                snapshot.byte_count,
+                snapshot.uart_errors,
+                snapshot.last_bytes[0],
+                snapshot.last_bytes[1],
+                snapshot.last_bytes[2],
+                snapshot.last_bytes[3],
+                snapshot.last_bytes[4],
+                snapshot.last_bytes[5],
+                snapshot.last_bytes[6],
+                snapshot.last_bytes[7],
+            );
             let mut first = true;
             for t in snapshot.targets {
                 if t.active {
