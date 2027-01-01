@@ -158,15 +158,15 @@ async fn mdns_task(stack: Stack<'static>, ip: [u8; 4]) -> ! {
     let _ = socket.bind(5353);
 
     // Standard mDNS response answering `heartbeat.local` A record (TTL 120s)
-    let mut resp = [0u8; 45];
+    let mut resp = [0u8; 43];
     // Header: ID=0, Flags=0x8400 (Response, Authoritative), QDCOUNT=0, ANCOUNT=1, NSCOUNT=0, ARCOUNT=0
     resp[2] = 0x84;
     resp[7] = 0x01;
     // Name: \x09heartbeat\x05local\x00 (17 bytes, offset 12..29)
     resp[12..29].copy_from_slice(b"\x09heartbeat\x05local\x00");
     // Type A (1), Class IN + cache-flush (0x8001), TTL=120s, RDLENGTH=4, RDATA=ip
-    resp[29..41].copy_from_slice(&[0x00, 0x01, 0x80, 0x01, 0x00, 0x00, 0x00, 120, 0x00, 0x04]);
-    resp[41..45].copy_from_slice(&ip);
+    resp[29..39].copy_from_slice(&[0x00, 0x01, 0x80, 0x01, 0x00, 0x00, 0x00, 120, 0x00, 0x04]);
+    resp[39..43].copy_from_slice(&ip);
 
     let dest = (IpAddress::Ipv4(mdns_ip), 5353);
     let _ = socket.send_to(&resp, dest).await;
