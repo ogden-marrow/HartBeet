@@ -41,8 +41,8 @@ const WIFI_PASSWORD: &str = match option_env!("WIFI_PASSWORD") {
 };
 
 const HTML_PAGE: &str = include_str!("ui.html");
-const HTTP_WORKERS: usize = 3;
-const MAX_KEEP_ALIVE_REQS: u8 = 32;
+const HTTP_WORKERS: usize = 4;
+const MAX_KEEP_ALIVE_REQS: u8 = 24;
 const MDNS_IP: Ipv4Address = Ipv4Address::new(224, 0, 0, 251);
 const MDNS_NAME: &[u8] = b"\x09heartbeat\x05local\x00";
 
@@ -319,7 +319,7 @@ async fn read_http_headers(socket: &mut TcpSocket<'_>, buf: &mut [u8]) -> Option
         if total == buf.len() {
             return Some(total);
         }
-        let n = match with_timeout(Duration::from_secs(3), socket.read(&mut buf[total..])).await {
+        let n = match with_timeout(Duration::from_millis(1500), socket.read(&mut buf[total..])).await {
             Ok(Ok(0)) | Ok(Err(_)) | Err(_) => return None,
             Ok(Ok(n)) => n,
         };
@@ -613,8 +613,8 @@ async fn main(spawner: Spawner) {
         .set_power_management(cyw43::PowerManagementMode::None)
         .await;
 
-    // Network stack with room for DHCP + mDNS + 3 HTTP workers + spare sockets
-    static RESOURCES: StaticCell<StackResources<8>> = StaticCell::new();
+    // Network stack with room for DHCP + mDNS + 4 HTTP workers + spare sockets
+    static RESOURCES: StaticCell<StackResources<10>> = StaticCell::new();
     let seed = rng.next_u64();
     let (stack, runner) = embassy_net::new(
         net_device,
