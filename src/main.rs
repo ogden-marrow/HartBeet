@@ -12,12 +12,18 @@ use embassy_net::{Config, StackResources};
 use embassy_rp::bind_interrupts;
 use embassy_rp::clocks::RoscRng;
 use embassy_rp::gpio::{Level, Output};
-use embassy_rp::peripherals::{DMA_CH0, DMA_CH1, DMA_CH2, PIO0, UART0};
+use embassy_rp::peripherals::{DMA_CH0, PIO0, UART0, USB};
 use embassy_rp::pio::{InterruptHandler as PioInterruptHandler, Pio};
-use embassy_rp::uart::{Config as UartConfig, InterruptHandler as UartInterruptHandler, UartRx};
+use embassy_rp::rom_data::reset_to_usb_boot;
+use embassy_rp::uart::{BufferedInterruptHandler, BufferedUart, BufferedUartRx, Config as UartConfig};
+use embassy_rp::usb::{Driver as UsbDriver, InterruptHandler as UsbInterruptHandler};
 use embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex;
+use embassy_sync::channel::Channel;
 use embassy_sync::mutex::Mutex;
 use embassy_time::{Duration, Timer};
+use embassy_usb::class::cdc_acm::{CdcAcmClass, Receiver, Sender, State as CdcState};
+use embassy_usb::{Builder, Config as UsbConfig, UsbDevice};
+use embedded_io_async::Read as _;
 use ld2450::{FrameSync, RadarFrame};
 use panic_halt as _;
 use static_cell::StaticCell;
@@ -33,6 +39,8 @@ const WIFI_PASSWORD: &str = match option_env!("WIFI_PASSWORD") {
 
 const HTML_PAGE: &str = include_str!("ui.html");
 
+static LOG_CH: Channel<CriticalSectionRawMutex, &'static str, 16> = Channel::new();
+
 static RADAR_STATE: Mutex<CriticalSectionRawMutex, RadarFrame> = Mutex::new(RadarFrame {
     targets: [ld2450::Target {
         active: false,
@@ -43,13 +51,50 @@ static RADAR_STATE: Mutex<CriticalSectionRawMutex, RadarFrame> = Mutex::new(Rada
     frame_count: 0,
 });
 
+fn log_msg(msg: &'static str) {
+    let _ = LOG_CH.try_send(msg);
+}
+
 bind_interrupts!(struct Irqs {
     PIO0_IRQ_0 => PioInterruptHandler<PIO0>;
-    UART0_IRQ => UartInterruptHandler<UART0>;
-    DMA_IRQ_0 => embassy_rp::dma::InterruptHandler<DMA_CH0>,
-                 embassy_rp::dma::InterruptHandler<DMA_CH1>,
-                 embassy_rp::dma::InterruptHandler<DMA_CH2>;
+    UART0_IRQ => BufferedInterruptHandler<UART0>;
+    DMA_IRQ_0 => embassy_rp::dma::InterruptHandler<DMA_CH0>;
+    USBCTRL_IRQ => UsbInterruptHandler<USB>;
 });
+
+#[embassy_executor::task]
+async fn usb_task(mut usb: UsbDevice<'static, UsbDriver<'static, USB>>) -> ! {
+    usb.run().await
+}
+
+#[embassy_executor::task]
+async fn usb_tx_task(mut sender: Sender<'static, UsbDriver<'static, USB>>) -> ! {
+    loop {
+        let msg = LOG_CH.receive().await;
+        if sender.dtr() {
+            let _ = sender.write_packet(msg.as_bytes()).await;
+        }
+    }
+}
+
+#[embassy_executor::task]
+async fn usb_rx_task(mut receiver: Receiver<'static, UsbDriver<'static, USB>>) -> ! {
+    let mut buf = [0u8; 64];
+    loop {
+        receiver.wait_connection().await;
+        loop {
+            match receiver.read_packet(&mut buf).await {
+                Ok(n) => {
+                    if buf[..n].iter().any(|&b| b == b'B' || b == b'b') {
+                        Timer::after(Duration::from_millis(50)).await;
+                        reset_to_usb_boot(0, 0);
+                    }
+                }
+                Err(_) => break,
+            }
+        }
+    }
+}
 
 #[embassy_executor::task]
 async fn cyw43_task(
@@ -64,16 +109,23 @@ async fn net_task(mut runner: embassy_net::Runner<'static, cyw43::NetDriver<'sta
 }
 
 #[embassy_executor::task]
-async fn uart_task(mut rx: UartRx<'static, embassy_rp::uart::Async>) -> ! {
+async fn uart_task(mut rx: BufferedUartRx) -> ! {
     let mut sync = FrameSync::new();
-    let mut byte = [0u8; 1];
+    let mut buf = [0u8; 64];
 
     loop {
-        if rx.read(&mut byte).await.is_ok() {
-            if let Some(targets) = sync.push(byte[0]) {
-                let mut state = RADAR_STATE.lock().await;
-                state.targets = targets;
-                state.frame_count = state.frame_count.wrapping_add(1);
+        match rx.read(&mut buf).await {
+            Ok(n) => {
+                for &b in &buf[..n] {
+                    if let Some(targets) = sync.push(b) {
+                        let mut state = RADAR_STATE.lock().await;
+                        state.targets = targets;
+                        state.frame_count = state.frame_count.wrapping_add(1);
+                    }
+                }
+            }
+            Err(_) => {
+                Timer::after(Duration::from_millis(1)).await;
             }
         }
     }
@@ -117,25 +169,57 @@ async fn main(spawner: Spawner) {
     let p = embassy_rp::init(Default::default());
     let mut rng = RoscRng;
 
-    // UART0 on GP0 (TX) / GP1 (RX) at 256000 baud for HLK-LD2450
+    // USB CDC-ACM serial console + 'B' command to reboot into BOOTSEL
+    let usb_driver = UsbDriver::new(p.USB, Irqs);
+    let mut usb_cfg = UsbConfig::new(0x2e8a, 0x000a);
+    usb_cfg.manufacturer = Some("HartBeet");
+    usb_cfg.product = Some("Pico WH Heartbeat Sensor");
+    usb_cfg.serial_number = Some("HB0001");
+
+    static CONFIG_DESC: StaticCell<[u8; 256]> = StaticCell::new();
+    static BOS_DESC: StaticCell<[u8; 256]> = StaticCell::new();
+    static CONTROL_BUF: StaticCell<[u8; 64]> = StaticCell::new();
+    static CDC_STATE: StaticCell<CdcState> = StaticCell::new();
+
+    let mut builder = Builder::new(
+        usb_driver,
+        usb_cfg,
+        CONFIG_DESC.init([0; 256]),
+        BOS_DESC.init([0; 256]),
+        &mut [],
+        CONTROL_BUF.init([0; 64]),
+    );
+    let cdc = CdcAcmClass::new(&mut builder, CDC_STATE.init(CdcState::new()), 64);
+    let (usb_tx, usb_rx) = cdc.split();
+    let usb = builder.build();
+
+    spawner.spawn(usb_task(usb).unwrap());
+    spawner.spawn(usb_tx_task(usb_tx).unwrap());
+    spawner.spawn(usb_rx_task(usb_rx).unwrap());
+
+    Timer::after(Duration::from_millis(500)).await;
+    log_msg("BOOT\r\n");
+
+    // Buffered UART0 on GP0 (TX) / GP1 (RX) at 256000 baud for HLK-LD2450
     let mut uart_cfg = UartConfig::default();
     uart_cfg.baudrate = 256_000;
-    let uart = embassy_rp::uart::Uart::new(
+    static TX_BUF: StaticCell<[u8; 32]> = StaticCell::new();
+    static RX_BUF: StaticCell<[u8; 256]> = StaticCell::new();
+    let uart = BufferedUart::new(
         p.UART0,
         p.PIN_0,
         p.PIN_1,
         Irqs,
-        p.DMA_CH1,
-        p.DMA_CH2,
+        TX_BUF.init([0; 32]),
+        RX_BUF.init([0; 256]),
         uart_cfg,
     );
     let (_tx, rx) = uart.split();
-    spawner.spawn(uart_task(rx).unwrap());
 
-    // CYW43439 Wi-Fi on Pico WH
+    // CYW43439 Wi-Fi on Pico WH (using properly null-terminated nvram.bin)
     static FW: cyw43::Aligned<cyw43::A4, [u8; 231077]> =
         cyw43::Aligned(*cyw43_firmware::CYW43_43439A0);
-    let nvram = cyw43::aligned_bytes!("../firmware/nvram_rp2040.txt");
+    let nvram = cyw43::aligned_bytes!(concat!(env!("OUT_DIR"), "/nvram.bin"));
 
     let pwr = Output::new(p.PIN_23, Level::Low);
     let cs = Output::new(p.PIN_25, Level::High);
@@ -151,14 +235,16 @@ async fn main(spawner: Spawner) {
         embassy_rp::dma::Channel::new(p.DMA_CH0, Irqs),
     );
 
+    log_msg("CYW43_NEW\r\n");
     static STATE: StaticCell<cyw43::State> = StaticCell::new();
     let state = STATE.init(cyw43::State::new());
     let (net_device, mut control, runner) = cyw43::new(state, pwr, spi, &FW, nvram).await;
     spawner.spawn(cyw43_task(runner).unwrap());
 
+    log_msg("CYW43_INIT\r\n");
     control.init(cyw43_firmware::CYW43_43439A0_CLM).await;
     control
-        .set_power_management(cyw43::PowerManagementMode::PowerSave)
+        .set_power_management(cyw43::PowerManagementMode::None)
         .await;
 
     // Network stack with DHCP
@@ -172,20 +258,30 @@ async fn main(spawner: Spawner) {
     );
     spawner.spawn(net_task(runner).unwrap());
 
-    // Join Wi-Fi
+    // Join Wi-Fi while blinking onboard LED
+    log_msg("WIFI_JOINING\r\n");
+    let mut led_on = false;
     loop {
+        led_on = !led_on;
+        control.gpio_set(0, led_on).await;
         match control
             .join(WIFI_SSID, JoinOptions::new(WIFI_PASSWORD.as_bytes()))
             .await
         {
             Ok(_) => break,
-            Err(_) => Timer::after(Duration::from_millis(1000)).await,
+            Err(_) => {
+                log_msg("WIFI_RETRY\r\n");
+                Timer::after(Duration::from_millis(500)).await;
+            }
         }
     }
 
+    log_msg("DHCP_WAIT\r\n");
     stack.wait_config_up().await;
-    // Turn onboard LED solid ON once Wi-Fi + DHCP are up
     control.gpio_set(0, true).await;
+    log_msg("HTTP_READY\r\n");
+
+    spawner.spawn(uart_task(rx).unwrap());
 
     // Simple HTTP/1.1 server on port 80
     let mut rx_buf = [0u8; 1024];
